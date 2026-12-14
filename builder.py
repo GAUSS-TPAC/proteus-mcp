@@ -8,7 +8,7 @@ import struct
 import tempfile
 from typing import Any
 
-from env import BLANK_TEMPLATE
+from env import BLANK_TEMPLATE, proteus_property_value
 from lib_index import get_index
 from proteus_lib import cdb, devices, dsn, pdsprj, schematic as sch
 from proteus_lib.analogue_graph import add_graph
@@ -246,7 +246,7 @@ def _build_component_record(
     props_text = meta["props_text"]
     if properties:
         for k, v in properties.items():
-            ks, vs = str(k).strip(), str(v)
+            ks, vs = str(k).strip(), proteus_property_value(str(v))
             if any(c in ks + vs for c in "{}\n\r") or "=" in ks or not ks:
                 raise dsn.DsnError(f"Invalid property key/value: {ks}={vs}")
             pat = re.compile(r"\{" + re.escape(ks) + r"=[^}]*\}")

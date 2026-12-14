@@ -14,6 +14,7 @@ def _find_arduino_library_dirs(data_dir: Path | None) -> list[Path]:
     if data_dir is not None:
         candidates.append(data_dir / "libraries")
     candidates.extend([
+        Path.home() / "Arduino" / "libraries",  # Linux sketchbook
         Path.home() / "Documents" / "Arduino" / "libraries",
         Path.home() / "OneDrive" / "Documents" / "Arduino" / "libraries",
     ])
@@ -43,7 +44,7 @@ def _arduino_env(data_dir: Path | None) -> dict[str, str]:
 def list_cores() -> dict[str, Any]:
     cli, data_dir = find_arduino_cli()
     if cli is None:
-        return {"installed": False, "error": "arduino-cli.exe not found on this machine."}
+        return {"installed": False, "error": "arduino-cli not found on this machine."}
     r = subprocess.run(
         [str(cli), "core", "list"],
         capture_output=True,
@@ -71,7 +72,7 @@ def compile_sketch(
     """Compile an Arduino .ino sketch (existing file or inline C++ code) to a .hex file for Proteus."""
     cli, data_dir = find_arduino_cli()
     if cli is None:
-        raise FileNotFoundError("arduino-cli.exe not found. Ensure Arduino IDE is installed.")
+        raise FileNotFoundError("arduino-cli not found. Install Arduino IDE 2.x or arduino-cli, or set ARDUINO_CLI.")
 
     if sketch_path.strip():
         sp = Path(sketch_path).resolve()

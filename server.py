@@ -231,7 +231,7 @@ def proteus_set_component(
     if properties:
         last = None
         for k, v in properties.items():
-            last = sch.set_property(project, ref, str(k), str(v))
+            last = sch.set_property(project, ref, str(k), penv.proteus_property_value(str(v)))
         res["properties_result"] = last
     return res
 

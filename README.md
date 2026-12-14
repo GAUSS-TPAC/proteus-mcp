@@ -25,6 +25,28 @@ Build complete, simulation-ready `.pdsprj` schematics **directly on disk from in
 
 ---
 
+## Installation sous Linux (Proteus 8 via Wine / PlayOnLinux)
+
+Version adaptée pour un Proteus 8 installé dans un préfixe Wine (détecté automatiquement dans
+`$WINEPREFIX`, `~/.PlayOnLinux/wineprefix/*` puis `~/.wine`).
+
+```bash
+./install.sh            # .venv + dépendances + vérification de la détection
+./install.sh --claude   # idem, puis enregistrement du serveur dans Claude Code
+sudo apt install xdotool   # requis pour piloter la fenêtre Proteus (session X11)
+```
+
+Différences avec Windows :
+- **Construction, édition, aperçu PNG, recherche en bibliothèque** : identiques, sans Wine ni Proteus ouvert.
+- **Chemins** : un chemin Linux passé en propriété (`PROGRAM=/home/.../fw.hex`) est converti en chemin Wine (`Z:\home\...\fw.hex`).
+- **Lancement** (`proteus_launch`) : via le raccourci PlayOnLinux qui lance `PDS.EXE` s'il existe (réglages Wine et HiDPI conservés),
+  sinon `wine PDS.EXE` dans le préfixe de Proteus. `PROTEUS_LAUNCH=wine` force le second mode.
+  Proteus ne gère qu'une instance : fermer celle qui est ouverte avant de lancer, ou ouvrir le projet par *Fichier > Ouvrir*.
+- **Fenêtres, captures, clavier, simulation** : `xdotool` + `mss` au lieu de Win32 (`gui_linux.py` ; `gui.py` choisit le backend).
+- **Arduino** : `arduino-cli` cherché dans le `PATH`, `~/.local/bin`, `~/bin` ; données dans `~/.arduino15`.
+
+---
+
 ## Quick Install on Any Windows Laptop
 
 ### Prerequisites
