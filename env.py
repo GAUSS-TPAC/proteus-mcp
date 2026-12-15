@@ -17,7 +17,8 @@ if IS_WINDOWS:
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 TEMPLATES_DIR = PACKAGE_ROOT / "templates"
-BLANK_TEMPLATE = TEMPLATES_DIR / "blank_default.pdsprj"
+BLANK_TEMPLATE = TEMPLATES_DIR / "blank_default.pdsprj"      # Proteus 8.6 (FILEVER 814)
+BLANK_TEMPLATE_84 = TEMPLATES_DIR / "blank_8.4.pdsprj"       # Proteus 8.4 (FILEVER 805)
 
 _PROTEUS_SUBDIR = Path("Labcenter Electronics") / "Proteus 8 Professional"
 
@@ -115,6 +116,30 @@ def find_wine_prefix(proteus_home: Path | None = None) -> Path | None:
         if parent.name == "drive_c":
             return parent.parent
     return None
+
+
+def installed_file_version(proteus_home: Path | None = None) -> int | None:
+    """Design file version written by the installed Proteus (814 = 8.6, 805 = 8.4), read from the header of
+    its own default design template; None if it cannot be read."""
+    from proteus_lib.dsn import FILEVER_AT, file_version
+    try:
+        dtf = (proteus_home or find_proteus_home()) / "TEMPLATES" / "DEFAULT.DTF"
+        data = dtf.read_bytes()
+    except OSError:
+        return None
+    return file_version(data) if len(data) > FILEVER_AT + 2 else None
+
+
+def blank_template() -> Path:
+    """Blank project in the installed Proteus's file format: an 8.6 file does not open in Proteus 8.4."""
+    from proteus_lib.dsn import FILEVER_86
+    try:
+        ver = installed_file_version()
+    except FileNotFoundError:
+        ver = None
+    if ver is not None and ver < FILEVER_86 and BLANK_TEMPLATE_84.exists():
+        return BLANK_TEMPLATE_84
+    return BLANK_TEMPLATE
 
 
 def find_library_dirs(proteus_home: Path | None = None) -> list[Path]:

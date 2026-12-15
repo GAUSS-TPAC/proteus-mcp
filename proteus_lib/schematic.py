@@ -12,7 +12,7 @@ import struct
 from pathlib import Path
 
 from . import cdb, dsn, pdsprj, route
-from .devices import GLYPH_LENGTH, find_pin, pins
+from .devices import GLYPH_LENGTH, default_props, find_pin, pins
 
 GRID = dsn.GRID
 
@@ -36,6 +36,17 @@ def _in_cdb(project, comp: dict) -> bool:
     return bool(data and ref and cdb.read_part(data, ref, comp["device"]))
 
 
+def _props_text(sheet: dsn.Sheet, comp: dict) -> str:
+    """A component's property text.  Proteus 8.4 leaves short default properties unwritten (only their
+    length is stored): they are then the device's defaults."""
+    raw = comp["props"]
+    if not raw and comp["props_n"]:
+        raw = default_props(sheet, comp["device"])
+        if len(raw) != comp["props_n"]:
+            raise dsn.DsnError(f"{sheet.name_of(comp)}: cannot recover its {comp['props_n']}-byte default properties")
+    return raw.decode("latin-1")
+
+
 def _props_dict(text: str) -> dict[str, str]:
     return dict(re.findall(r"\{([^=}]+)=([^}]*)\}", text))
 
@@ -44,7 +55,10 @@ def components(project: str | Path, with_pins: bool = True) -> list[dict]:
     sheet = load(project)
     out = []
     for c in sheet.components():
-        props = c["props"].decode("latin-1")
+        try:
+            props = _props_text(sheet, c)
+        except dsn.DsnError:
+            props = ""
         item = {"ref": sheet.name_of(c), "value": c["labels"][1]["text"], "device": c["device"],
                 "origin": c["origin"], "grid": [c["origin"][0] / GRID, c["origin"][1] / GRID]}
         p = _props_dict(props)
@@ -1209,7 +1223,7 @@ def delete_part(project: str | Path, ref: str) -> dict:
     sheet.reschedule()
     save(project, sheet)
     if reset_cdb:
-        pdsprj.replace(project, {"ROOT.CDB": cdb.EMPTY_CDB})
+        pdsprj.replace(project, {"ROOT.CDB": cdb.empty_cdb(sheet.data)})
     return {"deleted": ref, "wires": len(doomed) - 1 - len(gone), "terminals_removed": gone}
 
 
@@ -1290,28 +1304,14 @@ def set_property(project: str | Path, ref: str, key: str, value: str) -> dict:
     reset_cdb = _in_cdb(project, comp)
     if any(c in key + value for c in "{}\n\r") or "=" in key or not key:
         raise dsn.DsnError("property keys and values cannot contain braces or line breaks (keys also no '=')")
-    text = comp["props"].decode("latin-1")
+    text = _props_text(sheet, comp)
     pat = re.compile(r"\{" + re.escape(key) + r"=[^}]*\}")
     new = f"{{{key}={value}}}"
     text = pat.sub(lambda m: new, text, count=1) if pat.search(text) else text.rstrip("\n") + "\n" + new + "\n"
-    raw = text.encode("latin-1")
-    shown = comp["labels"][3]["text"]
-    if comp["props_inline"]:
-        if len(raw) > 255:
-            comp["props_inline"] = False
-            if len(raw) == len(shown.encode("latin-1")):
-                raw += b"\n"
-            comp["props"], comp["props_n"] = raw, len(raw)
-        else:
-            comp["labels"][3]["text"] = text
-            comp["props"], comp["props_n"] = raw, len(raw)
-    else:
-        if len(raw) == len(shown.encode("latin-1")):
-            raw += b"\n"  # keep the block form distinguishable from the inline form
-        comp["props"], comp["props_n"] = raw, len(raw)
+    dsn.place_props(comp, text.encode("latin-1"), dsn.file_version(sheet.data))
     save(project, sheet)
     if reset_cdb:
-        pdsprj.replace(project, {"ROOT.CDB": cdb.EMPTY_CDB})
+        pdsprj.replace(project, {"ROOT.CDB": cdb.empty_cdb(sheet.data)})
     return {"ref": ref, "properties": _props_dict(text)}
 
 
@@ -1325,5 +1325,5 @@ def set_value(project: str | Path, ref: str, value: str) -> dict:
     comp["labels"][1]["text"] = value
     save(project, sheet)
     if reset_cdb:
-        pdsprj.replace(project, {"ROOT.CDB": cdb.EMPTY_CDB})
+        pdsprj.replace(project, {"ROOT.CDB": cdb.empty_cdb(sheet.data)})
     return {"ref": ref, "value": value}

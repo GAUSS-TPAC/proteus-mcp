@@ -12,3 +12,4 @@ _backup/
 examples/*/firmware/*/build/
 .DS_Store
 Thumbs.db
+proteus-check/

@@ -8,7 +8,7 @@ import struct
 import tempfile
 from typing import Any
 
-from env import BLANK_TEMPLATE, proteus_property_value
+from env import blank_template, proteus_property_value
 from lib_index import get_index
 from proteus_lib import cdb, devices, dsn, pdsprj, schematic as sch
 from proteus_lib.analogue_graph import add_graph
@@ -70,13 +70,25 @@ def list_embedded_devices(project: str | Path) -> list[str]:
 def embed_device_bytes(raw: bytes, dev_name: str, timestamp: int, blob: bytes) -> tuple[bytes, bool]:
     """Embed a .LIB device record into ROOT.DSN (relocating directory & any existing sheet wire pointers)."""
     sheet = dsn.parse(raw)
-    sig = sheet.circuit
-    b2_start, b2_end, records = _parse_embedded_block2(raw, sig)
+    _, _, records = _parse_embedded_block2(raw, sheet.circuit)
     if any(nm.upper() == dev_name.upper() for nm, _ in records):
         return raw, False
+    records.append((dev_name, dsn._pstr(dev_name) + struct.pack("<I", timestamp) + blob))
+    return _rewrite_embedded_devices(raw, records), True
 
-    new_rec = dsn._pstr(dev_name) + struct.pack("<I", timestamp) + blob
-    records.append((dev_name, new_rec))
+
+def strip_user_devices(raw: bytes) -> bytes:
+    """Keep only the system devices ($I... instruments) in ROOT.DSN's embedded library (template making)."""
+    sheet = dsn.parse(raw)
+    _, _, records = _parse_embedded_block2(raw, sheet.circuit)
+    return _rewrite_embedded_devices(raw, [r for r in records if r[0].startswith("$")])
+
+
+def _rewrite_embedded_devices(raw: bytes, records: list[tuple[str, bytes]]) -> bytes:
+    """Replace the embedded device block with `records` ($ devices first, then by name) and relocate."""
+    sheet = dsn.parse(raw)
+    sig = sheet.circuit
+    b2_start, b2_end, _ = _parse_embedded_block2(raw, sig)
     sys_recs = sorted([r for r in records if r[0].startswith("$")], key=lambda x: x[0])
     usr_recs = sorted([r for r in records if not r[0].startswith("$")], key=lambda x: x[0])
     new_b2 = b"".join(rec for _, rec in sys_recs + usr_recs)
@@ -128,11 +140,11 @@ def embed_device_bytes(raw: bytes, dev_name: str, timestamp: int, blob: bytes) -
         )
         rebuilt = sh2.build()
         dsn.parse(rebuilt)
-        return rebuilt, True
+        return rebuilt
 
     out = bytes(updated)
     dsn.parse(out)
-    return out, True
+    return out
 
 
 def embed_device(project: str | Path, device: str, library: str = "") -> dict[str, Any]:
@@ -170,16 +182,17 @@ def create_project(
     overwrite: bool = False,
     rails: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Create a brand-new blank Proteus 8.6 .pdsprj ready for direct component placement & wiring."""
+    """Create a brand-new blank .pdsprj (installed Proteus format: 8.6 or 8.4) ready for placement & wiring."""
     dst = Path(dest).resolve()
     if dst.suffix.lower() != ".pdsprj":
         raise ValueError("Destination project path must end with .pdsprj")
     if dst.exists() and not overwrite:
         raise FileExistsError(f"Project already exists: {dst} (pass overwrite=True to replace)")
-    if not BLANK_TEMPLATE.exists():
-        raise FileNotFoundError(f"Blank template missing: {BLANK_TEMPLATE}")
+    template = blank_template()
+    if not template.exists():
+        raise FileNotFoundError(f"Blank template missing: {template}")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(BLANK_TEMPLATE, dst)
+    shutil.copyfile(template, dst)
     if rails:
         set_rails(dst, rails)
     sheet = sch.load(dst)
@@ -258,7 +271,9 @@ def _build_component_record(
 
     props_bytes = props_text.encode("latin-1")
     kind = 8 if meta["is_active"] else 0
+    # 8.6 header: 4 zero bytes, flags (0x10 = reference hidden), 4 zero bytes; Proteus 8.4 has no last field.
     pin_hdr = bytes.fromhex("000000000000000000" if visible_ref else "000000001000000000")
+    pin_hdr = pin_hdr[:dsn.pin_header_size(dsn.file_version(sheet.data))]
     tf = struct.pack("<hH", _ROTATIONS[rotation], _MIRRORS[m_key])
     ident = sch._next_identity(sheet)
 
@@ -282,6 +297,7 @@ def _build_component_record(
         "pin_header": pin_hdr,
         "pointers": [0] * meta["pin_count"],
     }
+    dsn.place_props(comp, props_bytes, dsn.file_version(sheet.data))
 
     # Position ref/value labels neatly clear of the component's visual body
     try:
@@ -581,7 +597,7 @@ def build_schematic(
         raise FileExistsError(f"Project already exists: {dst} (pass overwrite=True to overwrite)")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
-    src_path = Path(source).resolve() if source else BLANK_TEMPLATE
+    src_path = Path(source).resolve() if source else blank_template()
     if not src_path.exists():
         raise FileNotFoundError(f"Source project/template not found: {src_path}")
 

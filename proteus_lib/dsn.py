@@ -18,6 +18,26 @@ GRID = 254000
 SIGNATURE = b"ISIS CIRCUIT FILE\x1a"
 OBJECTS = b"OBJECT DATA\x00"
 
+# File version (PROJECT.XML FILEVER) is stored as u16 at this offset of the ROOT.DSN header.
+FILEVER_AT = 0xA9
+FILEVER_86 = 814   # Proteus 8.6
+
+
+def file_version(data: bytes) -> int:
+    return struct.unpack_from("<H", data, FILEVER_AT)[0]
+
+
+def pin_header_size(filever: int) -> int:
+    """Bytes between a component's identity and its wire pointers: 9 from 8.6 on, 5 before (Proteus 8.4,
+    FILEVER 805, has no 4-byte field before the flags)."""
+    return 9 if filever >= FILEVER_86 else 5
+
+
+# Proteus 8.4 keeps a component's property text of at most 50 bytes in its PROPERTIES label (or leaves that
+# label empty: library defaults), and writes longer text after the length.  Checked against Proteus 8.4:
+# 50 bytes after the length or 51 in the label are both refused ("Device '...' used but not in library").
+INLINE_MAX_84 = 50
+
 
 class DsnError(Exception):
     pass
@@ -27,6 +47,8 @@ class DsnError(Exception):
 class Reader:
     def __init__(self, data: bytes, offset: int = 0):
         self.data, self.offset = data, offset
+        self.filever = file_version(data) if len(data) > FILEVER_AT + 2 else FILEVER_86
+        self.pin_header = pin_header_size(self.filever)
 
     def read(self, n: int) -> bytes:
         if n < 0 or self.offset + n > len(self.data):
@@ -97,16 +119,44 @@ def _props(r: Reader, shown: str) -> tuple[int, bytes, bool]:
     return n, r.read(n), False
 
 
+def _component_props(r: Reader, shown: str) -> tuple[int, bytes, bool]:
+    """As _props; but in Proteus 8.4 the length alone says where the text is (see INLINE_MAX_84).  A short
+    text not in the label is absent: props is b"" and Proteus uses the library defaults."""
+    if r.filever >= FILEVER_86:
+        return _props(r, shown)
+    n = r.u32()
+    if n > INLINE_MAX_84:
+        return n, r.read(n), False
+    raw = shown.encode("latin-1")
+    return n, raw if len(raw) == n else b"", True
+
+
+def place_props(o: dict, raw: bytes, filever: int) -> None:
+    """Store property text raw in component o where this Proteus version will look for it."""
+    label = o["labels"][3]
+    if filever < FILEVER_86:
+        inline = len(raw) <= INLINE_MAX_84
+        label["text"] = raw.decode("latin-1") if inline else ""
+    elif o["props_inline"] and len(raw) <= 255:
+        inline = True
+        label["text"] = raw.decode("latin-1")
+    else:
+        inline = False
+        if len(raw) == len(label["text"].encode("latin-1")):
+            raw += b"\n"  # keep the block form distinguishable from the inline form
+    o["props"], o["props_n"], o["props_inline"] = raw, len(raw), inline
+
+
 def read_component(r: Reader) -> dict:
     o = {"type": "component", "start": r.offset, "kind": r.u8()}
     o["labels"] = [r.text() for _ in range(4)]          # reference, value, sub-circuit name, properties
-    o["props_n"], o["props"], o["props_inline"] = _props(r, o["labels"][3]["text"])
+    o["props_n"], o["props"], o["props_inline"] = _component_props(r, o["labels"][3]["text"])
     pins = r.u16()
     o["device"] = r.pstr()
     o["origin"] = r.xy()
     o["transform"] = r.read(4)
     o["identity"] = r.u32()
-    o["pin_header"] = r.read(9)
+    o["pin_header"] = r.read(r.pin_header)
     o["pointers"] = [r.u32() for _ in range(pins)]
     return o
 

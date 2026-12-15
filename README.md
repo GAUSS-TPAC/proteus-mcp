@@ -38,12 +38,29 @@ sudo apt install xdotool   # requis pour piloter la fenêtre Proteus (session X1
 
 Différences avec Windows :
 - **Construction, édition, aperçu PNG, recherche en bibliothèque** : identiques, sans Wine ni Proteus ouvert.
+- **Proteus 8.4** : la version installée est lue dans `TEMPLATES/DEFAULT.DTF`. Pour une 8.4 (FILEVER 805), les projets partent de
+  `templates/blank_8.4.pdsprj` et les composants sont écrits au format 8.4 (en-tête de broches de 5 octets au lieu de 9, ROOT.CDB v3) ;
+  un fichier 8.6 est refusé par Proteus 8.4. Le lecteur ROOT.DSN accepte les deux formats.
+  En 8.4, les propriétés d'un composant de 50 octets au plus vont dans son étiquette PROPERTIES, au-delà elles suivent
+  leur longueur (règle vérifiée dans Proteus 8.4 ; sinon : « Device '...' used but not in library »).
 - **Chemins** : un chemin Linux passé en propriété (`PROGRAM=/home/.../fw.hex`) est converti en chemin Wine (`Z:\home\...\fw.hex`).
 - **Lancement** (`proteus_launch`) : via le raccourci PlayOnLinux qui lance `PDS.EXE` s'il existe (réglages Wine et HiDPI conservés),
   sinon `wine PDS.EXE` dans le préfixe de Proteus. `PROTEUS_LAUNCH=wine` force le second mode.
   Proteus ne gère qu'une instance : fermer celle qui est ouverte avant de lancer, ou ouvrir le projet par *Fichier > Ouvrir*.
 - **Fenêtres, captures, clavier, simulation** : `xdotool` + `mss` au lieu de Win32 (`gui_linux.py` ; `gui.py` choisit le backend).
 - **Arduino** : `arduino-cli` cherché dans le `PATH`, `~/.local/bin`, `~/bin` ; données dans `~/.arduino15`.
+
+### Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v          # formats 8.4/8.6, sans ouvrir Proteus
+PROTEUS_SAMPLES=~/mes-projets .venv/bin/python -m unittest discover -s tests   # + relecture octet à octet de vrais projets
+.venv/bin/python tests/check_in_proteus.py projet.pdsprj --simulate 5           # dans le vrai Proteus (Proteus fermé avant)
+```
+
+`check_in_proteus.py` ouvre le projet dans Proteus, capture chaque message d'erreur, lance la simulation (F12) si demandé,
+enregistre des captures dans `proteus-check/`, puis ferme l'instance qu'il a lancée. Lancé directement par Wine,
+Proteus s'affiche en « Demonstration » ; le chargement et la simulation y fonctionnent.
 
 ---
 

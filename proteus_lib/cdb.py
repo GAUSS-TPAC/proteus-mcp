@@ -20,6 +20,15 @@ EMPTY_CDB = bytes.fromhex(
 )
 
 
+
+def empty_cdb(dsn_data: bytes) -> bytes:
+    """Empty ROOT.CDB matching the ROOT.DSN's Proteus version: header v5 for 8.6, v3 for 8.4 and older."""
+    from .dsn import FILEVER_86, file_version
+    if file_version(dsn_data) >= FILEVER_86:
+        return EMPTY_CDB
+    return struct.pack("<I", 3) + EMPTY_CDB[4:]
+
+
 class CdbError(Exception):
     pass
 

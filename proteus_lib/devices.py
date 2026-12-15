@@ -1,6 +1,7 @@
 """Device pin tables from embedded ROOT.DSN library or raw .LIB device blobs, plus sheet pin geometry."""
 from __future__ import annotations
 
+import re
 import struct
 
 from .dsn import DsnError, Sheet
@@ -113,6 +114,32 @@ def pin_table(sheet: Sheet, device: str, count: int) -> list[dict]:
             return parse_pin_table_from_blob(blob, count)
         except DsnError:
             continue
+
+
+def default_props(sheet: Sheet, device: str) -> bytes:
+    """A device's default instance property text, from the {*COMPONENT} section of its embedded record:
+    one {KEY=VALUE} line per property, except VALUE and PACKAGE=NULL (as the library index does)."""
+    data, limit = sheet.data, sheet.circuit
+    key = bytes([len(device)]) + device.encode("latin-1")
+    at = data.find(key, 0, limit)
+    while at >= 0:
+        sec = data.find(b"{*COMPONENT}\n", at, limit)
+        nxt = data.find(key, at + 1, limit)
+        if sec >= 0 and (nxt < 0 or sec < nxt):
+            body = data[sec + len(b"{*COMPONENT}\n"):limit]
+            end = min(i for i in (body.find(b"{*"), body.find(b"\x00"), len(body)) if i >= 0)
+            lines = []
+            for line in body[:end].decode("latin-1").splitlines():
+                m = re.match(r"\{([^=}]+)=([^}]*)\}", line)
+                if not m:
+                    continue
+                k, v = m.group(1).strip().upper(), m.group(2).strip().upper()
+                if k == "VALUE" or (k == "PACKAGE" and v == "NULL"):
+                    continue
+                lines.append(line)
+            return "".join(l + "\n" for l in lines).encode("latin-1")
+        at = nxt
+    raise DsnError(f"no embedded definition for device {device!r}")
 
 
 def pins_from_table(
